@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldAlert, Users, Globe, Activity, Trash2, KeyRound, Check, RefreshCw } from 'lucide-react';
-import { adminAPI } from '../services/api';
+import { ShieldAlert, Users, Globe, Activity, Trash2, RefreshCw } from 'lucide-react';
+import { adminAPI, getErrorMessage } from '../services/api';
 import { StatCard } from '../components/StatCard';
 import { useToast } from '../context/ToastContext';
 
@@ -14,22 +14,16 @@ export const AdminPanel = () => {
   const fetchAdminData = async () => {
     setLoading(true);
     try {
-      const analyticsRes = await adminAPI.getAnalytics();
-      if (analyticsRes.data.success) {
-        setAnalytics(analyticsRes.data.analytics);
-      }
-
-      const usersRes = await adminAPI.getUsers();
-      if (usersRes.data.success) {
-        setUsers(usersRes.data.users || []);
-      }
-
-      const sitesRes = await adminAPI.getWebsites();
-      if (sitesRes.data.success) {
-        setWebsites(sitesRes.data.websites || []);
-      }
+      const [analyticsRes, usersRes, sitesRes] = await Promise.all([
+        adminAPI.getAnalytics(),
+        adminAPI.getUsers({ limit: 100 }),
+        adminAPI.getWebsites({ limit: 100 }),
+      ]);
+      setAnalytics(analyticsRes.data.analytics);
+      setUsers(usersRes.data.users || []);
+      setWebsites(sitesRes.data.websites || []);
     } catch (err) {
-      console.error('Error fetching admin data:', err);
+      addToast(getErrorMessage(err, 'Failed to load admin data'), 'error');
     } finally {
       setLoading(false);
     }
@@ -37,6 +31,7 @@ export const AdminPanel = () => {
 
   useEffect(() => {
     fetchAdminData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch is re-created each render; deps listed are the real triggers
   }, []);
 
   const handleRoleToggle = async (userId, currentRole) => {
@@ -48,11 +43,12 @@ export const AdminPanel = () => {
         fetchAdminData();
       }
     } catch (err) {
-      addToast('Failed to update role', 'error');
+      addToast(getErrorMessage(err, 'Failed to update role'), 'error');
     }
   };
 
   const handleDeleteUser = async (userId) => {
+    if (!window.confirm('Delete this user and all of their websites, scans and alerts? This cannot be undone.')) return;
     try {
       const res = await adminAPI.deleteUser(userId);
       if (res.data.success) {
@@ -60,7 +56,7 @@ export const AdminPanel = () => {
         fetchAdminData();
       }
     } catch (err) {
-      addToast('Failed to delete user', 'error');
+      addToast(getErrorMessage(err, 'Failed to delete user'), 'error');
     }
   };
 

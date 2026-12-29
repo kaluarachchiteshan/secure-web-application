@@ -1,16 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import {
-  LayoutDashboard,
-  Globe,
-  ShieldCheck,
-  FileText,
-  AlertTriangle,
-  BookOpen,
-  UserCheck,
-  Sliders,
-  ChevronRight,
-} from 'lucide-react';
+import { LayoutDashboard, Globe, ShieldCheck, FileText, AlertTriangle, BookOpen, UserCheck, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export const Sidebar = () => {

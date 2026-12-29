@@ -1,26 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import {
-  Globe,
-  ShieldCheck,
-  ShieldAlert,
-  Lock,
-  Cpu,
-  FileText,
-  Download,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  ArrowLeft,
-  Server,
-  AlertTriangle,
-  Mail,
-  Network,
-  Copy,
-  Check,
-  Code2,
-} from 'lucide-react';
-import { websiteAPI, scanAPI, reportAPI } from '../services/api';
+import { ShieldCheck, ShieldAlert, Cpu, Download, CheckCircle2, XCircle, Clock, ArrowLeft, Mail, Copy, Check, Code2 } from 'lucide-react';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { websiteAPI, scanAPI, reportAPI, getErrorMessage } from '../services/api';
 import { ScoreGauge } from '../components/ScoreGauge';
 import { VulnerabilityBadge } from '../components/VulnerabilityBadge';
 import { useToast } from '../context/ToastContext';
@@ -38,22 +20,17 @@ export const WebsiteDetails = () => {
   const fetchSiteData = async () => {
     setLoading(true);
     try {
-      const siteRes = await websiteAPI.getWebsiteById(id);
-      if (siteRes.data.success) {
-        setWebsite(siteRes.data.website);
-      }
-
-      const scanRes = await scanAPI.getLatestScan(id);
-      if (scanRes.data.success) {
-        setLatestScan(scanRes.data.scan);
-      }
-
-      const historyRes = await scanAPI.getScanHistory(id);
-      if (historyRes.data.success) {
-        setScanHistory(historyRes.data.scans || []);
-      }
+      const [siteRes, scanRes, historyRes] = await Promise.all([
+        websiteAPI.getWebsiteById(id),
+        scanAPI.getLatestScan(id),
+        scanAPI.getScans({ websiteId: id, limit: 30 }),
+      ]);
+      setWebsite(siteRes.data.website);
+      setLatestScan(scanRes.data.scan);
+      setScanHistory(historyRes.data.scans || []);
     } catch (err) {
-      console.error('Error loading site details:', err);
+      if (err.response?.status !== 404) addToast(getErrorMessage(err, 'Failed to load website'), 'error');
+      setWebsite(null);
     } finally {
       setLoading(false);
     }
@@ -61,6 +38,7 @@ export const WebsiteDetails = () => {
 
   useEffect(() => {
     fetchSiteData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const handleRunScanNow = async () => {
@@ -68,20 +46,30 @@ export const WebsiteDetails = () => {
     setScanning(true);
     addToast(`Scanning ${website.websiteName}...`, 'info');
     try {
-      const res = await scanAPI.triggerScan({ websiteId: website._id, websiteURL: website.websiteURL });
-      if (res.data.success) {
-        addToast('Security scan complete!', 'success');
-        fetchSiteData();
-      }
+      const res = await scanAPI.runScan(website._id);
+      addToast(`Scan complete: ${res.data.scan.securityScore}/100 (grade ${res.data.scan.grade})`, 'success');
+      fetchSiteData();
     } catch (err) {
-      addToast('Scan failed', 'error');
-    } fontally: {
+      addToast(getErrorMessage(err, 'Scan failed'), 'error');
+    } finally {
       setScanning(false);
     }
   };
 
+  const handleDownload = async (type) => {
+    try {
+      await (type === 'pdf' ? reportAPI.downloadPdf(website._id) : reportAPI.downloadCsv(website._id));
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Report download failed'), 'error');
+    }
+  };
+
+  const historyData = [...scanHistory]
+    .reverse()
+    .map((s) => ({ date: new Date(s.scanDate).toLocaleDateString(), score: s.securityScore }));
+
   const badgeUrl = websiteAPI.getBadgeUrl(id);
-  const fullBadgeUrl = `${window.location.origin}${badgeUrl}`;
+  const fullBadgeUrl = badgeUrl.startsWith('http') ? badgeUrl : `${window.location.origin}${badgeUrl}`;
   const markdownEmbed = `[![Secured by SecureWeb](${fullBadgeUrl})](${website?.websiteURL || '#'})`;
   const htmlEmbed = `<a href="${website?.websiteURL || '#'}"><img src="${fullBadgeUrl}" alt="Secured by SecureWeb" /></a>`;
 
@@ -107,7 +95,7 @@ export const WebsiteDetails = () => {
 
   const headers = latestScan?.headerAudit || {};
   const dns = latestScan?.dnsAudit || {};
-  const ports = latestScan?.portAudit || { scannedPortsCount: 10, openPorts: [] };
+  const ports = latestScan?.portAudit || { scannedPortsCount: 0, openPorts: [] };
 
   return (
     <div className="space-y-6">
@@ -139,24 +127,14 @@ export const WebsiteDetails = () => {
             <span>{scanning ? 'Scanning...' : 'Re-Scan Site'}</span>
           </button>
           
-          <a
-            href={reportAPI.getPdfUrl(website._id)}
-            target="_blank"
-            rel="noreferrer"
-            className="px-3.5 py-2.5 rounded-xl bg-slate-800 text-white border border-slate-700 text-xs font-medium hover:bg-slate-700 transition-colors flex items-center gap-2"
-          >
+          <button onClick={() => handleDownload('pdf')} disabled={!latestScan} className="px-3.5 py-2.5 rounded-xl bg-slate-800 text-white border border-slate-700 text-xs font-medium hover:bg-slate-700 transition-colors flex items-center gap-2 disabled:opacity-40">
             <Download className="w-4 h-4 text-cyber-cyan" />
             <span>Export PDF</span>
-          </a>
+          </button>
 
-          <a
-            href={reportAPI.getCsvUrl(website._id)}
-            target="_blank"
-            rel="noreferrer"
-            className="px-3 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 text-xs font-medium hover:text-white transition-colors"
-          >
+          <button onClick={() => handleDownload('csv')} disabled={!latestScan} className="px-3 py-2.5 rounded-xl bg-slate-900 text-slate-300 border border-slate-800 text-xs font-medium hover:text-white transition-colors disabled:opacity-40">
             CSV
-          </a>
+          </button>
         </div>
       </div>
 
@@ -165,10 +143,18 @@ export const WebsiteDetails = () => {
         {/* Score Overview Gauge */}
         <div className="glass-panel p-6 rounded-3xl border border-cyber-border flex flex-col items-center justify-center text-center">
           <h3 className="text-sm font-bold text-white mb-2 self-start">Audit Security Score</h3>
-          <ScoreGauge score={latestScan?.securityScore ?? 80} size={180} />
+          <ScoreGauge score={latestScan?.securityScore ?? 0} size={180} />
           <div className="mt-4 pt-4 border-t border-slate-800 w-full text-xs font-mono space-y-1 text-slate-400">
-            <div>Response Time: <span className="text-white font-bold">{latestScan?.responseTimeMs || 120} ms</span></div>
-            <div>Scan Date: <span className="text-white font-bold">{new Date(latestScan?.scanDate || Date.now()).toLocaleString()}</span></div>
+            {latestScan ? (
+              <>
+                <div>Grade: <span className="text-white font-bold">{latestScan.grade}</span></div>
+                <div>Scan duration: <span className="text-white font-bold">{latestScan.responseTimeMs} ms</span></div>
+                <div>Scanned: <span className="text-white font-bold">{new Date(latestScan.scanDate).toLocaleString()}</span></div>
+                <div>Schedule: <span className="text-white font-bold">{website.scanInterval}</span></div>
+              </>
+            ) : (
+              <div className="text-amber-300">Not scanned yet — click Re-Scan Site.</div>
+            )}
           </div>
         </div>
 
@@ -242,9 +228,48 @@ export const WebsiteDetails = () => {
 
             <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between">
               <span>Network Ports Probed</span>
-              <span className="text-white font-bold">{ports.scannedPortsCount || 10} Common Services</span>
+              <span className="text-white font-bold">{ports.scannedPortsCount}</span>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between gap-2">
+              <span>Open Ports</span>
+              <span className={`font-bold text-right ${ports.openPorts?.some((p) => !['Low'].includes(p.risk)) ? 'text-amber-300' : 'text-emerald-400'}`}>
+                {ports.openPorts?.length ? ports.openPorts.map((p) => p.port).join(', ') : 'None'}
+              </span>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between">
+              <span>TLS</span>
+              <span className={`font-bold ${latestScan?.sslDetails?.valid ? 'text-emerald-400' : 'text-red-400'}`}>
+                {latestScan?.sslDetails?.protocol || 'N/A'} · {latestScan?.sslDetails?.daysRemaining ?? 0}d left
+              </span>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Score history */}
+      <div className="glass-panel p-6 rounded-3xl border border-cyber-border space-y-3">
+        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+          <Clock className="w-4 h-4 text-cyber-cyan" />
+          <span>Score history ({scanHistory.length} scans)</span>
+        </h3>
+        <div className="h-48">
+          {historyData.length < 2 ? (
+            <div className="h-full flex items-center justify-center text-[11px] font-mono text-slate-500">
+              Run at least two scans to see the trend
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={historyData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293d" vertical={false} />
+                <XAxis dataKey="date" stroke="#64748b" fontSize={10} tickLine={false} />
+                <YAxis stroke="#64748b" fontSize={10} domain={[0, 100]} />
+                <Tooltip contentStyle={{ background: '#0e1626', borderColor: '#1e293d', borderRadius: '12px', fontSize: '12px' }} />
+                <Line type="monotone" dataKey="score" stroke="#06b6d4" strokeWidth={2} dot={{ r: 3 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
 
@@ -293,7 +318,7 @@ export const WebsiteDetails = () => {
         {latestScan?.vulnerabilities && latestScan.vulnerabilities.length > 0 ? (
           <div className="space-y-3">
             {latestScan.vulnerabilities.map((vuln, i) => (
-              <div key={i} className="p-4 bg-slate-900/70 rounded-2xl border border-slate-800/80 space-y-2">
+              <div key={vuln.id || i} className="p-4 bg-slate-900/70 rounded-2xl border border-slate-800/80 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-white">{vuln.name}</span>
                   <VulnerabilityBadge severity={vuln.severity} />
@@ -306,8 +331,8 @@ export const WebsiteDetails = () => {
             ))}
           </div>
         ) : (
-          <div className="text-center py-6 text-xs text-emerald-400 font-mono">
-            No vulnerabilities detected! Site passes security checks cleanly.
+          <div className={`text-center py-6 text-xs font-mono ${latestScan ? 'text-emerald-400' : 'text-slate-500'}`}>
+            {latestScan ? 'No vulnerabilities detected — the site passes every check.' : 'No scan results yet.'}
           </div>
         )}
       </div>
