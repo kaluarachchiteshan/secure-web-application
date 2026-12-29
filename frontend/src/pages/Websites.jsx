@@ -1,20 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  Globe,
-  Plus,
-  Search,
-  Cpu,
-  Trash2,
-  Edit3,
-  ExternalLink,
-  ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
-  MoreVertical,
-  Calendar,
-} from 'lucide-react';
-import { websiteAPI, scanAPI } from '../services/api';
+import { Link } from 'react-router-dom';
+import { Globe, Plus, Search, Cpu, Trash2, Edit3, ExternalLink, ChevronLeft, ChevronRight } from 'lucide-react';
+import { websiteAPI, scanAPI, getErrorMessage } from '../services/api';
 import { Modal } from '../components/Modal';
 import { VulnerabilityBadge } from '../components/VulnerabilityBadge';
 import { useToast } from '../context/ToastContext';
@@ -36,21 +23,19 @@ export const Websites = () => {
   const [nameInput, setNameInput] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [descInput, setDescInput] = useState('');
+  const [intervalInput, setIntervalInput] = useState('daily');
   const [scanningId, setScanningId] = useState(null);
 
   const { addToast } = useToast();
-  const navigate = useNavigate();
 
   const fetchWebsites = async () => {
     setLoading(true);
     try {
       const res = await websiteAPI.getWebsites({ search, page, limit: 6 });
-      if (res.data.success) {
-        setWebsites(res.data.websites);
-        setTotalPages(res.data.pages || 1);
-      }
+      setWebsites(res.data.websites);
+      setTotalPages(res.data.pages || 1);
     } catch (err) {
-      console.error('Failed to load websites:', err);
+      addToast(getErrorMessage(err, 'Failed to load websites'), 'error');
     } finally {
       setLoading(false);
     }
@@ -58,6 +43,7 @@ export const Websites = () => {
 
   useEffect(() => {
     fetchWebsites();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch is re-created each render; deps listed are the real triggers
   }, [search, page]);
 
   const handleAddSubmit = async (e) => {
@@ -68,6 +54,7 @@ export const Websites = () => {
         websiteName: nameInput,
         websiteURL: urlInput,
         description: descInput,
+        scanInterval: intervalInput,
       });
       if (res.data.success) {
         addToast('Website added to monitoring dashboard!', 'success');
@@ -75,10 +62,11 @@ export const Websites = () => {
         setNameInput('');
         setUrlInput('');
         setDescInput('');
+        setIntervalInput('daily');
         fetchWebsites();
       }
     } catch (err) {
-      addToast(err.response?.data?.message || 'Failed to add website', 'error');
+      addToast(getErrorMessage(err, 'Failed to add website'), 'error');
     }
   };
 
@@ -90,6 +78,7 @@ export const Websites = () => {
         websiteName: nameInput,
         websiteURL: urlInput,
         description: descInput,
+        scanInterval: intervalInput,
       });
       if (res.data.success) {
         addToast('Website details updated successfully!', 'success');
@@ -97,7 +86,7 @@ export const Websites = () => {
         fetchWebsites();
       }
     } catch (err) {
-      addToast(err.response?.data?.message || 'Failed to update website', 'error');
+      addToast(getErrorMessage(err, 'Failed to update website'), 'error');
     }
   };
 
@@ -111,7 +100,7 @@ export const Websites = () => {
         fetchWebsites();
       }
     } catch (err) {
-      addToast('Failed to delete website', 'error');
+      addToast(getErrorMessage(err, 'Failed to delete website'), 'error');
     }
   };
 
@@ -119,13 +108,11 @@ export const Websites = () => {
     setScanningId(site._id);
     addToast(`Initiating security scan for ${site.websiteName}...`, 'info');
     try {
-      const res = await scanAPI.triggerScan({ websiteId: site._id, websiteURL: site.websiteURL });
-      if (res.data.success) {
-        addToast(`Scan complete for ${site.websiteName}! Score: ${res.data.scan.securityScore}/100`, 'success');
-        fetchWebsites();
-      }
+      const res = await scanAPI.runScan(site._id);
+      addToast(`Scan complete for ${site.websiteName}: ${res.data.scan.securityScore}/100 (grade ${res.data.scan.grade})`, 'success');
+      fetchWebsites();
     } catch (err) {
-      addToast('Scan failed to complete', 'error');
+      addToast(getErrorMessage(err, 'Scan failed to complete'), 'error');
     } finally {
       setScanningId(null);
     }
@@ -136,6 +123,7 @@ export const Websites = () => {
     setNameInput(site.websiteName);
     setUrlInput(site.websiteURL);
     setDescInput(site.description || '');
+    setIntervalInput(site.scanInterval || 'daily');
     setIsEditOpen(true);
   };
 
@@ -227,9 +215,14 @@ export const Websites = () => {
                 <div className="pt-4 border-t border-slate-800 space-y-3">
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="text-slate-400">Security Score:</span>
-                    <span className={`font-bold ${score && score >= 80 ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    <span className={`font-bold ${score != null && score >= 85 ? 'text-emerald-400' : 'text-amber-300'}`}>
                       {score !== null && score !== undefined ? `${score}/100` : 'Not Scanned'}
                     </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] font-mono text-slate-500">
+                    <span>Schedule: {site.scanInterval || 'daily'}</span>
+                    <span>{site.lastScannedAt ? new Date(site.lastScannedAt).toLocaleDateString() : 'never scanned'}</span>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-1">
@@ -330,6 +323,20 @@ export const Websites = () => {
               className="w-full px-3 py-2 bg-slate-900 rounded-xl border border-slate-800 text-xs text-white focus:outline-none focus:border-cyber-cyan"
             ></textarea>
           </div>
+          <div className="space-y-1">
+            <label className="text-xs font-mono text-slate-300">Automatic Scan Schedule</label>
+            <select
+              value={intervalInput}
+              onChange={(e) => setIntervalInput(e.target.value)}
+              className="w-full px-3 py-2 bg-slate-900 rounded-xl border border-slate-800 text-xs text-white focus:outline-none focus:border-cyber-cyan font-mono"
+            >
+              <option value="manual">Manual only</option>
+              <option value="hourly">Every hour</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </div>
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
@@ -379,6 +386,20 @@ export const Websites = () => {
               onChange={(e) => setDescInput(e.target.value)}
               className="w-full px-3 py-2 bg-slate-900 rounded-xl border border-slate-800 text-xs text-white focus:outline-none focus:border-cyber-cyan"
             ></textarea>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-mono text-slate-300">Automatic Scan Schedule</label>
+            <select
+              value={intervalInput}
+              onChange={(e) => setIntervalInput(e.target.value)}
+              className="w-full px-3 py-2 bg-slate-900 rounded-xl border border-slate-800 text-xs text-white focus:outline-none focus:border-cyber-cyan font-mono"
+            >
+              <option value="manual">Manual only</option>
+              <option value="hourly">Every hour</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <button

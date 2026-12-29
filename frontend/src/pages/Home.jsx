@@ -1,26 +1,13 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  Shield,
-  Lock,
-  Cpu,
-  FileCheck,
-  AlertOctagon,
-  ArrowRight,
-  CheckCircle2,
-  Terminal,
-  ExternalLink,
-  Zap,
-  BookOpen,
-  Globe,
-} from 'lucide-react';
-import { scanAPI } from '../services/api';
+import { Link } from 'react-router-dom';
+import { Shield, Cpu, FileCheck, AlertOctagon, ArrowRight, Terminal, Zap, BookOpen, Globe } from 'lucide-react';
+import { scanAPI, getErrorMessage } from '../services/api';
 
 export const Home = () => {
   const [targetUrl, setTargetUrl] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState(null);
-  const navigate = useNavigate();
+  const [scanError, setScanError] = useState('');
 
   const handleQuickScan = async (e) => {
     e.preventDefault();
@@ -28,23 +15,12 @@ export const Home = () => {
     setScanning(true);
     setScanResult(null);
 
+    setScanError('');
     try {
-      const res = await scanAPI.triggerScan({ websiteURL: targetUrl });
-      if (res.data.success) {
-        setScanResult(res.data.scan);
-      }
+      const res = await scanAPI.quickScan(targetUrl);
+      setScanResult(res.data.scan);
     } catch (err) {
-      // Demo fallback if backend is starting
-      setScanResult({
-        securityScore: 82,
-        riskLevel: 'Medium',
-        httpsEnabled: true,
-        sslDetails: { valid: true, daysRemaining: 84, issuer: 'Let\'s Encrypt' },
-        headerAudit: { hsts: true, csp: false, xFrameOptions: true, xContentTypeOptions: true },
-        vulnerabilities: [
-          { name: 'Missing Content-Security-Policy', severity: 'High', description: 'No CSP header configured.' },
-        ],
-      });
+      setScanError(getErrorMessage(err, 'Scan failed'));
     } finally {
       setScanning(false);
     }
@@ -55,7 +31,7 @@ export const Home = () => {
       {/* Hero Section */}
       <section className="text-center max-w-4xl mx-auto space-y-6 pt-8">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyber-cyan/10 border border-cyber-cyan/30 text-cyber-cyan text-xs font-mono">
-          <Zap className="w-4 h-4" /> SECUREWEB PLATFORM v2.4
+          <Zap className="w-4 h-4" /> SECUREWEB PLATFORM v2.0
         </div>
         <h1 className="text-4xl sm:text-6xl font-extrabold text-white tracking-tight leading-tight">
           Enterprise <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyber-cyan via-blue-400 to-indigo-500 text-glow-cyan">Web Application</span> Security Monitoring
@@ -97,6 +73,9 @@ export const Home = () => {
           </form>
 
           {/* Quick Scan Result Teaser */}
+          {scanError && (
+            <p className="mt-4 text-xs font-mono text-red-400" role="alert">{scanError}</p>
+          )}
           {scanResult && (
             <div className="mt-6 glass-panel p-6 rounded-2xl border border-cyber-cyan/30 text-left animate-in fade-in slide-in-from-top-4">
               <div className="flex items-center justify-between border-b border-cyber-border pb-3 mb-4">
@@ -104,17 +83,17 @@ export const Home = () => {
                 <span className={`px-2.5 py-0.5 rounded-full text-xs font-mono font-bold ${
                   scanResult.securityScore >= 80 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300'
                 }`}>
-                  SCORE: {scanResult.securityScore}/100
+                  SCORE: {scanResult.securityScore}/100 · GRADE {scanResult.grade}
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
                 <div className="p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                   <p className="text-[10px] text-slate-400 font-mono">HTTPS</p>
-                  <p className="text-sm font-bold text-emerald-400 mt-1">{scanResult.httpsEnabled ? 'ENABLED' : 'DISABLED'}</p>
+                  <p className={`text-sm font-bold mt-1 ${scanResult.httpsEnabled ? 'text-emerald-400' : 'text-red-400'}`}>{scanResult.httpsEnabled ? 'ENABLED' : 'DISABLED'}</p>
                 </div>
                 <div className="p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                   <p className="text-[10px] text-slate-400 font-mono">SSL ISSUER</p>
-                  <p className="text-xs font-bold text-white mt-1 truncate">{scanResult.sslDetails?.issuer || 'Let\'s Encrypt'}</p>
+                  <p className="text-xs font-bold text-white mt-1 truncate">{scanResult.sslDetails?.issuer || 'N/A'}</p>
                 </div>
                 <div className="p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                   <p className="text-[10px] text-slate-400 font-mono">HSTS</p>

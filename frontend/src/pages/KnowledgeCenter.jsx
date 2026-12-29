@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { BookOpen, Search, Code, CheckCircle2, AlertTriangle, ShieldCheck, Terminal, ExternalLink } from 'lucide-react';
-import { knowledgeAPI } from '../services/api';
+import { BookOpen, Search, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { knowledgeAPI, cleanParams } from '../services/api';
 
 export const KnowledgeCenter = () => {
   const [items, setItems] = useState([]);
@@ -20,7 +20,7 @@ export const KnowledgeCenter = () => {
   const fetchKnowledge = async () => {
     setLoading(true);
     try {
-      const res = await knowledgeAPI.getItems({ category: selectedCategory, search });
+      const res = await knowledgeAPI.getItems(cleanParams({ category: selectedCategory, search }));
       if (res.data.success) {
         setItems(res.data.items || []);
       }
@@ -33,6 +33,7 @@ export const KnowledgeCenter = () => {
 
   useEffect(() => {
     fetchKnowledge();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch is re-created each render; deps listed are the real triggers
   }, [selectedCategory, search]);
 
   const toggleTab = (topicId, tab) => {

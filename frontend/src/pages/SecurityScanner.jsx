@@ -1,28 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import {
-  ShieldCheck,
-  Cpu,
-  Globe,
-  Terminal,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
-  Lock,
-  Download,
-  ArrowRight,
-  Server,
-  Zap,
-  Copy,
-  Check,
-  Code2,
-  Mail,
-  Network,
-} from 'lucide-react';
-import { scanAPI, websiteAPI } from '../services/api';
+import { Cpu, Globe, Terminal, CheckCircle2, Zap, Copy, Check, Code2, Mail, Network } from 'lucide-react';
+import { scanAPI, websiteAPI, getErrorMessage } from '../services/api';
 import { ScoreGauge } from '../components/ScoreGauge';
 import { VulnerabilityBadge } from '../components/VulnerabilityBadge';
 import { useToast } from '../context/ToastContext';
-import { getRemediationSnippets } from '../../../backend/utils/remediationGuide.js';
+import { getRemediationSnippets } from '../lib/remediation';
 
 export const SecurityScanner = () => {
   const [targetUrl, setTargetUrl] = useState('');
@@ -39,12 +21,10 @@ export const SecurityScanner = () => {
   useEffect(() => {
     const loadSites = async () => {
       try {
-        const res = await websiteAPI.getWebsites({ limit: 50 });
-        if (res.data.success) {
-          setWebsites(res.data.websites || []);
-        }
-      } catch (e) {
-        // Continue
+        const res = await websiteAPI.getWebsites({ limit: 100, sort: 'name' });
+        setWebsites(res.data.websites || []);
+      } catch {
+        /* the scanner still works for ad-hoc URLs */
       }
     };
     loadSites();
@@ -66,29 +46,25 @@ export const SecurityScanner = () => {
     setScanning(true);
     setScanResult(null);
     setScanStep(1);
-
-    setTimeout(() => setScanStep(2), 600);
-    setTimeout(() => setScanStep(3), 1200);
+    // Progress indicator only - the real scan runs all probes in parallel on the server.
+    const timers = [setTimeout(() => setScanStep(2), 1200), setTimeout(() => setScanStep(3), 2400)];
 
     try {
-      const res = await scanAPI.triggerScan({
-        websiteId: selectedSiteId || undefined,
-        websiteURL: targetUrl,
-      });
-
-      if (res.data.success) {
-        setTimeout(() => {
-          setScanStep(4);
-          setScanResult(res.data.scan);
-          setScanning(false);
-          addToast(`Security audit completed for ${targetUrl}!`, 'success');
-        }, 1800);
-      }
+      const res = selectedSiteId ? await scanAPI.runScan(selectedSiteId) : await scanAPI.quickScan(targetUrl);
+      setScanStep(4);
+      setScanResult(res.data.scan);
+      setActiveTab('audit');
+      addToast(
+        selectedSiteId
+          ? `Scan saved - score ${res.data.scan.securityScore}/100`
+          : `Quick scan finished - score ${res.data.scan.securityScore}/100 (not saved, ports not probed)`,
+        'success'
+      );
     } catch (err) {
-      setTimeout(() => {
-        setScanning(false);
-        addToast(err.response?.data?.message || 'Scan error occurred', 'error');
-      }, 1800);
+      addToast(getErrorMessage(err, 'Scan failed'), 'error');
+    } finally {
+      timers.forEach(clearTimeout);
+      setScanning(false);
     }
   };
 
@@ -196,7 +172,7 @@ export const SecurityScanner = () => {
 
             <div className={`flex items-center gap-2 ${scanStep >= 4 ? 'text-emerald-400' : 'text-slate-500'}`}>
               {scanStep >= 4 ? <CheckCircle2 className="w-4 h-4 animate-pulse" /> : <div className="w-4 h-4 rounded-full border border-slate-700" />}
-              <span>[4/4] Probing network ports (SSH, FTP, MySQL, Postgres, MongoDB, Redis) for exposures...</span>
+              <span>[4/4] {selectedSiteId ? 'Probing common service ports (FTP, SSH, databases, Redis) for exposure...' : 'Compiling findings (port probing runs only for your saved websites)...'}</span>
             </div>
           </div>
         </div>
@@ -238,7 +214,7 @@ export const SecurityScanner = () => {
                   <h3 className="text-sm font-bold text-white mb-2 self-start">Audit Security Score</h3>
                   <ScoreGauge score={scanResult.securityScore} size={170} />
                   <div className="mt-4 pt-3 border-t border-slate-800 w-full text-xs font-mono">
-                    Risk Level: <VulnerabilityBadge severity={scanResult.riskLevel} />
+                    Grade <span className="text-white font-bold">{scanResult.grade}</span> · Risk: <VulnerabilityBadge severity={scanResult.riskLevel} />
                   </div>
                 </div>
 
@@ -264,6 +240,13 @@ export const SecurityScanner = () => {
                     <span>X-Frame-Options</span>
                     <span className={scanResult.headerAudit?.xFrameOptions ? 'text-emerald-400' : 'text-amber-400'}>
                       {scanResult.headerAudit?.xFrameOptions ? 'PASS' : 'MISSING'}
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+                    <span>Referrer-Policy</span>
+                    <span className={scanResult.headerAudit?.referrerPolicy ? 'text-emerald-400' : 'text-amber-400'}>
+                      {scanResult.headerAudit?.referrerPolicy ? 'PASS' : 'MISSING'}
                     </span>
                   </div>
 
@@ -299,7 +282,7 @@ export const SecurityScanner = () => {
                   <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
                     <span className="text-[10px] text-slate-400 block">HTTPS & SSL ISSUER</span>
                     <span className="text-white font-bold truncate block">
-                      {scanResult.sslDetails?.issuer || 'Unknown'} ({scanResult.sslDetails?.daysRemaining ?? 0} days remaining)
+                      {scanResult.sslDetails?.issuer || 'Unknown'} ({scanResult.sslDetails?.daysRemaining ?? 0} days{scanResult.sslDetails?.protocol ? `, ${scanResult.sslDetails.protocol}` : ''})
                     </span>
                   </div>
                 </div>
@@ -309,9 +292,13 @@ export const SecurityScanner = () => {
               <div className="glass-panel p-6 rounded-3xl border border-cyber-border space-y-4 font-mono text-xs">
                 <h3 className="text-sm font-bold text-white font-sans flex items-center gap-2">
                   <Network className="w-4 h-4 text-purple-400" />
-                  <span>Network Port Probe Results ({scanResult.portAudit?.scannedPortsCount || 10} Probed Ports)</span>
+                  <span>Network Port Probe Results ({scanResult.portAudit?.scannedPortsCount || 0} Probed Ports)</span>
                 </h3>
+                {scanResult.portAudit?.skipped && (
+                  <p className="text-slate-400 font-sans">Port probing is only performed for websites you have added to monitoring.</p>
+                )}
 
+                {!scanResult.portAudit?.skipped && (
                 <div className="grid sm:grid-cols-2 md:grid-cols-5 gap-3">
                   {[
                     { port: 21, service: 'FTP' },
@@ -345,13 +332,14 @@ export const SecurityScanner = () => {
                     );
                   })}
                 </div>
+                )}
               </div>
 
               {/* Vulnerabilities List */}
               <div className="glass-panel p-6 rounded-3xl border border-cyber-border space-y-4">
                 <h3 className="text-sm font-bold text-white">Vulnerability Findings ({scanResult.vulnerabilities?.length || 0})</h3>
                 {scanResult.vulnerabilities?.map((v, idx) => (
-                  <div key={idx} className="p-4 bg-slate-900/80 rounded-2xl border border-slate-800 space-y-2">
+                  <div key={v.id || idx} className="p-4 bg-slate-900/80 rounded-2xl border border-slate-800 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-white">{v.name}</span>
                       <VulnerabilityBadge severity={v.severity} />
