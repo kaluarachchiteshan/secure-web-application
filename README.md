@@ -1,118 +1,171 @@
-# SecureWeb Application
+# SecureWeb
 
-SecureWeb is a cybersecurity and web application monitoring platform built on the MERN stack (MongoDB, Express, React, Node.js). Register your websites, run security scans, track vulnerabilities over time, receive alerts and export PDF reports.
+[![CI](https://github.com/kaluarachchiteshan/secure-web-application/actions/workflows/ci.yml/badge.svg)](https://github.com/kaluarachchiteshan/secure-web-application/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/kaluarachchiteshan/secure-web-application/actions/workflows/codeql.yml/badge.svg)](https://github.com/kaluarachchiteshan/secure-web-application/actions/workflows/codeql.yml)
+![Node](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)
+![Stack](https://img.shields.io/badge/stack-MongoDB%20%C2%B7%20Express%20%C2%B7%20React%20%C2%B7%20Node-0ea5e9)
+
+SecureWeb is a web application security monitoring platform built on the MERN stack. Register the websites you own, scan them on demand or on a schedule, track their security score over time, get de-duplicated alerts when something breaks, and export PDF/CSV audit reports.
 
 ## Features
 
-- **Website management** – add and monitor the websites you own
-- **Security scanner** – checks each site for:
-  - SSL/TLS certificate validity and upcoming expiry
-  - HTTPS availability and unencrypted HTTP usage
-  - Missing security headers (HSTS, Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Referrer-Policy)
-  - Server / technology information exposure
-  - Email security DNS records (SPF, DMARC)
-  - Commonly exposed public ports
-- **Scheduled scans** – background re-scans every 30 minutes (`backend/services/scheduler.js`)
-- **Dashboard** – security score gauge and vulnerability charts (Recharts)
-- **Alerts** – notifications when new issues are found
-- **Reports** – downloadable PDF scan reports (PDFKit)
-- **Knowledge Center** – remediation guides for common web vulnerabilities (SQL injection, XSS, CSRF, phishing, …)
-- **Admin panel** – user and platform management for admin accounts
+| Area | What it does |
+| --- | --- |
+| **Security scanner** | TLS certificate validity, expiry and protocol version · HTTP→HTTPS redirect · HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy · cookie `Secure`/`HttpOnly`/`SameSite` flags · server/technology disclosure · SPF & DMARC records · exposed database/admin ports · availability |
+| **Scoring** | Weighted 0–100 score, A+…F grade and risk level per scan |
+| **Scheduling** | Per-website interval (manual, hourly, daily, weekly, monthly) with bounded concurrency |
+| **Alerts** | Raised from scan results, de-duplicated across scans, automatically resolved once fixed; score-regression alerts |
+| **Dashboard** | Average score, severity breakdown, per-site scores and 30-day trend |
+| **Reports** | Multi-page PDF audit and CSV export (scan history + findings) |
+| **Public tools** | Anonymous quick scan (rate-limited, not stored, no port probing) and embeddable SVG score badge |
+| **Knowledge Center** | OWASP-aligned articles with vulnerable/secure code examples; copy-paste remediation snippets for nginx, Apache, Express and Cloudflare |
+| **Developer API** | REST API with OpenAPI docs at `/api/docs`; personal API keys (`X-API-Key`) for CI/CD |
+| **Administration** | Platform analytics, system status, user role management |
 
-## Tech stack
+## Security design
 
-- **Backend:** Node.js, Express, MongoDB (Mongoose), JWT, bcryptjs, Helmet, express-rate-limit, PDFKit
-- **Frontend:** React 18, Vite, Tailwind CSS, React Router, Recharts, Axios, lucide-react
+- **Authentication** – bcrypt (12 rounds), JWT with issuer/audience, token versioning so password changes, role changes and "sign out everywhere" revoke existing tokens
+- **Brute-force protection** – account lockout after 5 failed logins and strict rate limits on auth endpoints
+- **Password reset** – single-use random tokens, stored as SHA-256 hashes, 30-minute expiry, no user enumeration
+- **API keys** – random 256-bit keys, only the SHA-256 hash is stored, shown once
+- **Authorization** – every website, scan, alert and report query is scoped to its owner (no IDOR); admin-only routes; users cannot self-assign roles
+- **Input validation** – zod schemas for body, query and params; unknown fields stripped; regex input escaped
+- **SSRF protection** – the scanner refuses loopback, private, link-local, CGNAT and reserved ranges and re-checks every DNS resolution at connect time (DNS-rebinding safe), including redirects
+- **HTTP hardening** – Helmet with a strict CSP, CORS allow-list, compression, body size limits, request IDs, structured logs with secret redaction
+- **Reports** – CSV formula-injection neutralisation
+- **Supply chain** – CI runs lint, tests, `npm audit`, CodeQL and Dependabot
 
-## Security features
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
-- JWT-based authentication and role-based access (`backend/middleware/authMiddleware.js`)
-- Password hashing with bcryptjs
-- HTTP security headers via Helmet
-- API rate limiting with express-rate-limit
-- Centralised error handling (`backend/middleware/errorMiddleware.js`)
-- Secrets kept in `backend/.env`, which is excluded from version control
+## Architecture
 
-## Project structure
+```mermaid
+flowchart LR
+  Browser[React SPA<br/>Vite + Tailwind] -->|/api| Nginx
+  Nginx -->|reverse proxy| API[Express API]
+  API --> Mongo[(MongoDB)]
+  API --> Scanner[Scanner engine<br/>TLS · HTTP · DNS · TCP]
+  Scheduler[Scheduler] --> Scanner
+  Scanner -->|SSRF-guarded| Internet((Target websites))
+```
+
+More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```
 SecureWeb/
-├── backend/            Express REST API
-│   ├── config/         Database connection
-│   ├── controllers/    Route handlers
-│   ├── middleware/     Auth and error handling
-│   ├── models/         Mongoose models (User, Website, ScanResult, Alert, KnowledgeItem)
-│   ├── routes/         API routes
-│   ├── services/       Scanner, scheduler, PDF report generation
-│   ├── utils/          Remediation guide and database seeder
-│   └── server.js       App entry point
-├── frontend/           React + Vite client
-│   └── src/            Pages, components, context, API service
-└── package.json        Scripts to run backend and frontend together
+├── backend/                 Express REST API
+│   ├── src/
+│   │   ├── config/          env validation, logger, database
+│   │   ├── controllers/     HTTP handlers
+│   │   ├── docs/            OpenAPI specification
+│   │   ├── middleware/      auth, validation, rate limiting, errors
+│   │   ├── models/          Mongoose schemas + indexes
+│   │   ├── routes/          route table
+│   │   ├── seed/            knowledge base + demo seed script
+│   │   ├── services/        scanner engine, scans, alerts, reports, scheduler, auth
+│   │   ├── utils/           helpers, constants, ApiError
+│   │   ├── validators/      zod request schemas
+│   │   ├── app.js           Express app factory
+│   │   └── server.js        bootstrap + graceful shutdown
+│   ├── tests/               Vitest unit + Supertest integration tests
+│   └── Dockerfile
+├── frontend/                React 18 + Vite SPA
+│   ├── src/
+│   │   ├── components/      shared UI
+│   │   ├── context/         auth + toast providers
+│   │   ├── layouts/         app shell
+│   │   ├── lib/             password policy, remediation snippets
+│   │   ├── pages/           route pages (lazy-loaded)
+│   │   └── services/api.js  API client
+│   ├── nginx.conf
+│   └── Dockerfile
+├── docs/                    architecture and API reference
+├── .github/                 CI, CodeQL, Dependabot, templates
+└── docker-compose.yml       MongoDB + API + frontend
 ```
 
 ## Getting started
 
-### Prerequisites
-
-- Node.js 18 or newer
-- A MongoDB database (local or MongoDB Atlas)
-
-### 1. Install dependencies
+### Option A – Docker (recommended)
 
 ```bash
-npm install
-npm install --prefix backend
-npm install --prefix frontend
+cp .env.example .env        # set JWT_SECRET (and optionally ADMIN_EMAIL / ADMIN_PASSWORD)
+docker compose up -d --build
 ```
 
-### 2. Configure environment variables
+Open http://localhost:8080. If you set `ADMIN_EMAIL`/`ADMIN_PASSWORD`, that admin account is created on first start.
 
-Copy `backend/.env.example` to `backend/.env` and fill in your values:
+### Option B – Local development
 
-```env
-PORT=5000
-MONGODB_URI=mongodb://127.0.0.1:27017/secureweb
-JWT_SECRET=replace-with-a-long-random-string
-NODE_ENV=development
-```
-
-> Never commit `backend/.env`. It is already listed in `.gitignore`.
-
-### 3. Seed the database (optional)
-
-Creates demo admin/user accounts and Knowledge Center content (see `backend/utils/seeder.js`):
+Prerequisites: Node.js 20+ and MongoDB 6+ (local or Atlas).
 
 ```bash
-npm run seed --prefix backend
+npm run install:all
+cp backend/.env.example backend/.env     # set MONGODB_URI and JWT_SECRET
+npm run seed                             # optional: demo accounts + sample websites
+npm run dev                              # API on :5000, web on :3000
 ```
 
-### 4. Run the app
+Generate a JWT secret with:
 
 ```bash
-npm run dev
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:5000/api
+Demo accounts created by `npm run seed` (development only):
 
-Run them separately with `npm run dev:backend` and `npm run dev:frontend`.
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `admin@secureweb.local` | `Admin@12345` |
+| User | `user@secureweb.local` | `User@12345` |
 
-### Production build
+`npm run seed` never deletes data. `npm run seed:reset --prefix backend` wipes the database first and refuses to run in production.
+
+### Single-process production build
 
 ```bash
-npm run build --prefix frontend
-npm start
+npm run build                          # builds frontend/dist
+SERVE_CLIENT=true NODE_ENV=production npm start
 ```
 
-## API routes
+## Configuration
 
-| Route             | Purpose                         |
-|-------------------|---------------------------------|
-| `/api/auth`       | Register, login, profile        |
-| `/api/websites`   | Manage monitored websites       |
-| `/api/scans`      | Run and view security scans     |
-| `/api/alerts`     | Security alerts                 |
-| `/api/reports`    | PDF report generation           |
-| `/api/knowledge`  | Knowledge Center content        |
-| `/api/admin`      | Admin-only management           |
+All backend settings are validated at start-up; see [`backend/.env.example`](backend/.env.example).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `MONGODB_URI` | `mongodb://127.0.0.1:27017/secureweb` | MongoDB connection string |
+| `JWT_SECRET` | — (required, ≥32 chars) | Token signing secret |
+| `JWT_EXPIRES_IN` | `1d` | Token lifetime |
+| `CORS_ORIGIN` | `http://localhost:3000` | Comma-separated allowed origins |
+| `TRUST_PROXY` | `0` | Number of proxies in front of the API |
+| `SCHEDULER_ENABLED` | `true` | Run scheduled scans |
+| `SCHEDULER_INTERVAL_MINUTES` | `15` | How often due websites are checked |
+| `SCHEDULER_CONCURRENCY` | `2` | Parallel scheduled scans |
+| `ALLOW_PRIVATE_TARGETS` | `false` | Allow scanning private networks (dev only, refused in production) |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | — | Bootstrap admin if none exists |
+| `SERVE_CLIENT` | `false` | Serve `frontend/dist` from the API |
+
+## API
+
+Interactive documentation is served at **`/api/docs`** (OpenAPI JSON at `/api/docs.json`). A summary is in [docs/API.md](docs/API.md).
+
+```bash
+# Trigger a scan from CI with a personal API key
+curl -X POST https://your-host/api/scans \
+  -H "X-API-Key: sw_..." -H "Content-Type: application/json" \
+  -d '{"websiteId":"<id>"}'
+```
+
+## Testing
+
+```bash
+npm test          # backend (Vitest + Supertest + in-memory MongoDB) and frontend
+npm run lint
+```
+
+The backend suite covers authentication, lockout, password reset, API keys, ownership checks, scans, alert de-duplication/auto-resolution, reports, admin safeguards, SSRF guard and scoring.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
