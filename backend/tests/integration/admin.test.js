@@ -54,3 +54,12 @@ describe('platform', () => {
     expect(missing.body.success).toBe(false);
   });
 });
+
+describe('query validation', () => {
+  it('treats empty query parameters as absent', async () => {
+    await syncKnowledgeBase();
+    const res = await api().get('/api/knowledge?category=&search=');
+    expect(res.status).toBe(200);
+    expect(res.body.count).toBeGreaterThan(0);
+  });
+});

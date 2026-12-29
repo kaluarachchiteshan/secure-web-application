@@ -10,7 +10,12 @@ export const validate =
     const errors = [];
     const run = (schema, key) => {
       if (!schema) return;
-      const result = schema.safeParse(req[key]);
+      let input = req[key];
+      if (key === 'query') {
+        // Treat empty query parameters (?category=) as absent.
+        input = Object.fromEntries(Object.entries(input || {}).filter(([, v]) => v !== ''));
+      }
+      const result = schema.safeParse(input);
       if (result.success) {
         if (key === 'query') {
           // Express 4 exposes req.query via a getter on some setups; redefine safely.
