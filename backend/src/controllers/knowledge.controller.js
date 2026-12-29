@@ -5,7 +5,7 @@ import { escapeRegex } from '../utils/helpers.js';
 export const listKnowledge = async (req, res) => {
   const { category, search } = req.query;
   const filter = {};
-  if (category) filter.category = category;
+  if (category) filter.category = String(category);
   if (search) {
     const pattern = new RegExp(escapeRegex(search), 'i');
     filter.$or = [{ title: pattern }, { description: pattern }];

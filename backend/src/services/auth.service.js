@@ -19,13 +19,13 @@ export const verifyAccessToken = (token) =>
 export const authResponse = (user) => ({ user: user.toJSON(), token: signAccessToken(user) });
 
 export const register = async ({ name, email, password }) => {
-  if (await User.exists({ email })) throw ApiError.conflict('An account with this email already exists');
+  if (await User.exists({ email: String(email) })) throw ApiError.conflict('An account with this email already exists');
   const user = await User.create({ name, email, password, role: 'user' });
   return authResponse(user);
 };
 
 export const login = async ({ email, password }) => {
-  const user = await User.findOne({ email }).select('+password +failedLoginAttempts +lockUntil');
+  const user = await User.findOne({ email: String(email) }).select('+password +failedLoginAttempts +lockUntil');
   const invalid = ApiError.unauthorized('Invalid email or password');
 
   if (!user) throw invalid;
@@ -67,7 +67,7 @@ export const changePassword = async (userId, { currentPassword, newPassword }) =
  * so a mailer (or, in development, the API response) can deliver it.
  */
 export const requestPasswordReset = async (email) => {
-  const user = await User.findOne({ email });
+  const user = await User.findOne({ email: String(email) });
   if (!user) return null;
 
   const token = randomToken(32);

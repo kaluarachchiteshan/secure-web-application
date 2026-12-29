@@ -107,7 +107,7 @@ export const createApp = () => {
   // Optionally serve the production frontend build from the same origin.
   if (env.SERVE_CLIENT && fs.existsSync(clientDist)) {
     app.use(express.static(clientDist, { index: false, maxAge: '1y', immutable: true }));
-    app.get('*', (_req, res) => {
+    app.get('*', apiLimiter, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(clientDist, 'index.html'));
     });

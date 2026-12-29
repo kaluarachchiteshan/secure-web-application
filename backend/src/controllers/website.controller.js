@@ -28,7 +28,7 @@ export const listWebsites = async (req, res) => {
     const pattern = new RegExp(escapeRegex(search), 'i');
     filter.$or = [{ websiteName: pattern }, { websiteURL: pattern }];
   }
-  if (risk) filter.lastRiskLevel = risk;
+  if (risk) filter.lastRiskLevel = String(risk);
 
   const [total, websites] = await Promise.all([
     Website.countDocuments(filter),

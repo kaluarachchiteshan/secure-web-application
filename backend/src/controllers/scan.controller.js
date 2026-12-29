@@ -24,7 +24,7 @@ export const listScans = async (req, res) => {
   const filter = ownerFilter(req);
   if (websiteId) {
     await findAccessibleWebsite(req, websiteId);
-    filter.websiteId = websiteId;
+    filter.websiteId = String(websiteId);
   }
 
   const [total, scans] = await Promise.all([

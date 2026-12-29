@@ -6,9 +6,9 @@ import { ownerFilter } from '../middleware/auth.js';
 export const listAlerts = async (req, res) => {
   const { page, limit, severity, status, websiteId } = req.query;
   const filter = { userId: req.user._id };
-  if (severity) filter.severity = severity;
-  if (status) filter.status = status;
-  if (websiteId) filter.websiteId = websiteId;
+  if (severity) filter.severity = String(severity);
+  if (status) filter.status = String(status);
+  if (websiteId) filter.websiteId = String(websiteId);
 
   const [total, alerts, counts] = await Promise.all([
     Alert.countDocuments(filter),
