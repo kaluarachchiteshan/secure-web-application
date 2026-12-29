@@ -17,7 +17,7 @@ export const getProfile = (req, res) => {
 };
 
 export const updateProfile = async (req, res) => {
-  const user = await User.findByIdAndUpdate(req.user._id, { name: req.body.name }, { new: true, runValidators: true });
+  const user = await User.findByIdAndUpdate(req.user._id, { name: req.body.name }, { returnDocument: 'after', runValidators: true });
   res.json({ success: true, message: 'Profile updated', user: user.toJSON() });
 };
 

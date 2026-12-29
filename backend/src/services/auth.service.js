@@ -109,7 +109,7 @@ export const generateApiKey = async (userId) => {
       apiKeyCreatedAt: new Date(),
       apiKeyLastUsedAt: null,
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!user) throw ApiError.notFound('User not found');
   return { apiKey: rawKey, prefix: user.apiKeyPrefix, createdAt: user.apiKeyCreatedAt };
