@@ -1,13 +1,23 @@
+# Dependencies
 node_modules/
+
+# Builds & coverage
 dist/
+coverage/
+.vite/
+.cache/
+
+# Logs
 *.log
+npm-debug.log*
+
+# Environment (keep the examples)
 .env
 .env.*
 !.env.example
 
-# Build caches
-.vite/
-.cache/
+# Local tooling
+.claude/
 
 # OS / editor files
 .DS_Store
